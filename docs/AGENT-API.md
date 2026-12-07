@@ -6,7 +6,7 @@ VocalBridge no consigue usar el MCP desde que su modelo de fondo es Claude 5.5: 
 |---|---|---|
 | `GET /api/agent/stock` | No | Precio y stock reales de los cafés de la tienda |
 | `POST /api/agent/order-preview` | No | `{ "items": "WRB-1007:2, WRB-1000:1" }` → resumen, total y `preview_id` |
-| `POST /api/agent/order-confirm` | **Sí** | `{ "preview_id": "…", "confirmed": "true" }` → número de pedido |
+| `POST /api/agent/order-confirm` | **Sí** | `{ "items": "WRB-1007:2", "confirmed": "true" }` → número de pedido. Busca la última vista previa con esos mismos cafés; también acepta `preview_id` |
 
 ## Protecciones
 
@@ -28,13 +28,13 @@ Límites conocidos: el estado está en memoria, así que hace falta **una sola i
    ```
 
 2. Railway, servicio del backend: `AGENT_API_KEY`, `BC_MCP_URL=https://patient-intuition-production.up.railway.app/mcp` y `ORDERS_ENABLED=false`.
-3. VocalBridge, Custom API tools. En las tres: autenticación **API key header**, cabecera `X-API-Key`, la misma clave.
+3. VocalBridge, Custom API tools. En las tres: autenticación **Bearer token**, la misma clave.
 
 | Nombre | Método y ruta | Parámetros | Descripción |
 |---|---|---|---|
 | `cafelito_stock` | GET `/api/agent/stock` | — | Precio en US$ y stock reales de los cafés. Solo lectura. |
 | `cafelito_order_preview` | POST `/api/agent/order-preview` | `items` (texto) | Prepara el resumen de un pedido sin crearlo. `items` con formato `WRB-1007:2, WRB-1000:1`. |
-| `cafelito_order_confirm` | POST `/api/agent/order-confirm` | `preview_id`, `confirmed` (texto) | Crea el pedido real. Solo tras un sí expreso del cliente al resumen. |
+| `cafelito_order_confirm` | POST `/api/agent/order-confirm` | `items`, `confirmed` (texto) | Crea el pedido real. Solo tras un sí expreso del cliente al resumen. |
 
 4. Prueba en el entorno «Pruebas» con `ORDERS_ENABLED=false`: stock, resumen y «los pedidos están desactivados».
 5. Cambia `ORDERS_ENABLED` a `true` y haz un pedido de una bolsa.
@@ -63,13 +63,13 @@ Reglas:
    (a) los pedidos van siempre a nombre de Cafe Aurora. Dilo; si piden
        otro cliente, explica que desde aquí no se puede;
    (b) llama a cafelito_order_preview con todos los cafés juntos, por
-       ejemplo items = "WRB-1007:2, WRB-1000:1", y conserva el preview_id
-       exacto. Al pasar la consulta o el resultado entre modelos,
-       incluye siempre el preview_id; no lo leas en voz alta;
+       ejemplo items = "WRB-1007:2, WRB-1000:1";
    (c) lee cantidades y total, di que es sin impuestos y pide un sí;
    (d) solo con un sí claro a ese resumen, llama a cafelito_order_confirm
-       con ese preview_id y confirmed = "true". Si cambia algo, pide un
-       resumen nuevo. Un sí anterior no vale;
+       con los mismos items del resumen y confirmed = "true", sin
+       preparar otro resumen. Al pedirlo, di los cafés, las cantidades y
+       que el cliente ya ha dicho que sí. Si cambia algo, prepara un
+       resumen nuevo y pide otro sí;
    (e) lee despacio el order_number que devuelva y envía order_created
        con { order_number, total }. Nunca inventes un número de pedido.
 

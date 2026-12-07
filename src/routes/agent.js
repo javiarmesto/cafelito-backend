@@ -4,7 +4,7 @@
 //
 // GET  /api/agent/stock           precio y stock reales de BC
 // POST /api/agent/order-preview   { items: "WRB-1007:2" } → resumen, no escribe
-// POST /api/agent/order-confirm   { preview_id, confirmed } → crea el pedido
+// POST /api/agent/order-confirm   { items | preview_id, confirmed } → crea el pedido
 // ─────────────────────────────────────────────
 
 import { Router } from 'express'
@@ -29,6 +29,6 @@ export function createAgentRouter({ service = createOrderService(), limiter } = 
 
   router.get('/stock', handle(async () => ({ currency: 'USD', unit: 'bolsa de 250 g', items: await service.getStock() })))
   router.post('/order-preview', handle(req => service.preview(req.body?.items)))
-  router.post('/order-confirm', handle(req => service.confirm(req.body?.preview_id, req.body?.confirmed)))
+  router.post('/order-confirm', handle(req => service.confirm(req.body)))
   return router
 }
