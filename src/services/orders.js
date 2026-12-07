@@ -119,12 +119,22 @@ export function createOrderService({ config = loadOrderConfig(), bc = withBcMcp,
   const unknownResult = () => new OrderError(502, 'order_unknown',
     'No se sabe si el pedido se ha creado. No lo repitas: una persona debe comprobarlo en Business Central.')
 
-  async function confirm(previewId, confirmed) {
+  // El modelo de voz no siempre conserva el preview_id. Sin él se busca la última
+  // vista previa con los mismos cafés; si una anterior quedó en duda, no se crea otra.
+  function findPreview(previewId, items) {
+    const id = String(previewId ?? '').trim().toUpperCase()
+    if (id) return [id, previews.get(id)]
+    const key = lines => lines.map(l => `${l.item_number}:${l.quantity}`).sort().join()
+    const wanted = key(parseLines(items, config))
+    const matches = [...previews].filter(([, p]) => key(p.lines) === wanted && now() - p.createdAt <= KEEP_MS)
+    return matches.find(([, p]) => p.status === 'unknown') ?? matches.at(-1) ?? []
+  }
+
+  async function confirm({ preview_id: previewId, items, confirmed } = {}) {
     assertEnabled()
     if (confirmed !== true && confirmed !== 'true') throw new OrderError(400, 'not_confirmed', 'Falta la confirmación expresa del cliente.')
-    const id = String(previewId ?? '').trim().toUpperCase()
-    const p = previews.get(id)
-    if (!p) throw new OrderError(404, 'preview_not_found', 'Esa vista previa no existe. Pide una nueva.')
+    const [id, p] = findPreview(previewId, items)
+    if (!p) throw new OrderError(404, 'preview_not_found', 'No hay un resumen con esos cafés. Prepara uno y pide un sí.')
     if (p.status === 'created') return { ...p.order, already_created: true }
     if (p.status === 'unknown') throw unknownResult()
     if (p.status === 'creating') throw new OrderError(409, 'in_progress', 'El pedido ya se está creando. Espera la respuesta.')

@@ -63,8 +63,8 @@ describe('pedidos', () => {
     const bc = fakeBc()
     const s = createOrderService({ config, bc: bc.bc })
     const { preview_id } = await s.preview('WRB-1007:2')
-    expect(await s.confirm(preview_id, true)).toMatchObject({ order_number: 'S-ORD1', total: 74, total_including_tax: 80 })
-    expect(await s.confirm(preview_id, 'true')).toMatchObject({ order_number: 'S-ORD1', already_created: true })
+    expect(await s.confirm({ preview_id, confirmed: true })).toMatchObject({ order_number: 'S-ORD1', total: 74, total_including_tax: 80 })
+    expect(await s.confirm({ preview_id, confirmed: 'true' })).toMatchObject({ order_number: 'S-ORD1', already_created: true })
     expect(bc.created).toBe(1)
     expect(bc.writes()[1].args).toEqual({
       customer_number: '10000', external_document_number: `CAFELITO-${preview_id}`,
@@ -76,7 +76,7 @@ describe('pedidos', () => {
     const bc = fakeBc()
     const s = createOrderService({ config, bc: bc.bc })
     const { preview_id } = await s.preview('WRB-1007:1')
-    const results = await Promise.allSettled([s.confirm(preview_id, true), s.confirm(preview_id, true)])
+    const results = await Promise.allSettled([s.confirm({ preview_id, confirmed: true }), s.confirm({ preview_id, confirmed: true })])
     expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected'])
     expect(bc.created).toBe(1)
   })
@@ -85,11 +85,11 @@ describe('pedidos', () => {
     const bc = fakeBc()
     const off = createOrderService({ config: loadOrderConfig({}), bc: bc.bc })
     const { preview_id } = await off.preview('WRB-1007:1')
-    await expect(off.confirm(preview_id, true)).rejects.toMatchObject({ code: 'orders_disabled' })
+    await expect(off.confirm({ preview_id, confirmed: true })).rejects.toMatchObject({ code: 'orders_disabled' })
     const s = createOrderService({ config, bc: bc.bc })
     const p = await s.preview('WRB-1007:1')
-    await expect(s.confirm(p.preview_id, undefined)).rejects.toMatchObject({ code: 'not_confirmed' })
-    await expect(s.confirm('NOPE', true)).rejects.toMatchObject({ code: 'preview_not_found' })
+    await expect(s.confirm({ preview_id: p.preview_id, confirmed: undefined })).rejects.toMatchObject({ code: 'not_confirmed' })
+    await expect(s.confirm({ preview_id: 'NOPE', confirmed: true })).rejects.toMatchObject({ code: 'preview_not_found' })
     expect(bc.writes()).toHaveLength(0)
   })
 
@@ -99,21 +99,34 @@ describe('pedidos', () => {
     const s = createOrderService({ config, bc: bc.bc, now: () => time })
     const a = await s.preview('WRB-1007:1')
     time += PREVIEW_TTL_MS + 1
-    await expect(s.confirm(a.preview_id, true)).rejects.toMatchObject({ code: 'preview_expired' })
+    await expect(s.confirm({ preview_id: a.preview_id, confirmed: true })).rejects.toMatchObject({ code: 'preview_expired' })
     const b = await s.preview('WRB-1007:1')
     bc.price = 40
-    await expect(s.confirm(b.preview_id, true)).rejects.toMatchObject({ code: 'price_changed' })
+    await expect(s.confirm({ preview_id: b.preview_id, confirmed: true })).rejects.toMatchObject({ code: 'price_changed' })
     bc.stock = 0
-    await expect(s.confirm(b.preview_id, true)).rejects.toMatchObject({ code: 'not_enough_stock' })
+    await expect(s.confirm({ preview_id: b.preview_id, confirmed: true })).rejects.toMatchObject({ code: 'not_enough_stock' })
     expect(bc.writes()).toHaveLength(0)
+  })
+
+  it('sin preview_id confirma la última vista previa con los mismos cafés', async () => {
+    const bc = fakeBc()
+    const s = createOrderService({ config, bc: bc.bc })
+    await s.preview('WRB-1007:2, WRB-1000:1')
+    await expect(s.confirm({ items: 'WRB-1007:3', confirmed: true })).rejects.toMatchObject({ code: 'preview_not_found' })
+    const order = await s.confirm({ items: 'WRB-1000:1, WRB-1007:2', confirmed: 'true' })
+    expect(order.order_number).toBe('S-ORD1')
+    expect(await s.confirm({ items: 'WRB-1007:2, WRB-1000:1', confirmed: true })).toMatchObject({ order_number: 'S-ORD1', already_created: true })
+    await s.preview('WRB-1007:2, WRB-1000:1')
+    expect(await s.confirm({ items: 'WRB-1007:2, WRB-1000:1', confirmed: true })).toMatchObject({ order_number: 'S-ORD2' })
+    expect(bc.created).toBe(2)
   })
 
   it('respeta el máximo diario', async () => {
     const bc = fakeBc()
     const s = createOrderService({ config, bc: bc.bc })
-    for (let i = 0; i < 2; i++) await s.confirm((await s.preview('WRB-1007:1')).preview_id, true)
+    for (let i = 0; i < 2; i++) await s.confirm({ ...(await s.preview('WRB-1007:1')), confirmed: true })
     const third = await s.preview('WRB-1007:1')
-    await expect(s.confirm(third.preview_id, true)).rejects.toMatchObject({ code: 'daily_limit' })
+    await expect(s.confirm({ preview_id: third.preview_id, confirmed: true })).rejects.toMatchObject({ code: 'daily_limit' })
     expect(bc.created).toBe(2)
   })
 
@@ -126,8 +139,10 @@ describe('pedidos', () => {
     })
     const s = createOrderService({ config, bc: bc.bc })
     const { preview_id } = await s.preview('WRB-1007:1')
-    await expect(s.confirm(preview_id, true)).rejects.toMatchObject({ code: 'order_unknown' })
-    await expect(s.confirm(preview_id, true)).rejects.toMatchObject({ code: 'order_unknown' })
+    await expect(s.confirm({ preview_id, confirmed: true })).rejects.toMatchObject({ code: 'order_unknown' })
+    await expect(s.confirm({ preview_id, confirmed: true })).rejects.toMatchObject({ code: 'order_unknown' })
+    await s.preview('WRB-1007:1') // ni con un resumen nuevo de lo mismo
+    await expect(s.confirm({ items: 'WRB-1007:1', confirmed: true })).rejects.toMatchObject({ code: 'order_unknown' })
     expect(bc.writes()).toHaveLength(2)
   })
 
@@ -135,14 +150,14 @@ describe('pedidos', () => {
     const bc = fakeBc({ create: async () => ({ isError: true, text: 'No se puede continuar. No se ha escrito nada.' }) })
     const s = createOrderService({ config, bc: bc.bc })
     const { preview_id } = await s.preview('WRB-1007:1')
-    for (let i = 0; i < 3; i++) await expect(s.confirm(preview_id, true)).rejects.toMatchObject({ code: 'order_rejected' })
+    for (let i = 0; i < 3; i++) await expect(s.confirm({ preview_id, confirmed: true })).rejects.toMatchObject({ code: 'order_rejected' })
   })
 
   it('no duplica si el MCP escribe ya en la primera llamada', async () => {
     const bc = fakeBc({ create: async () => ({ isError: false, text: '', data: { number: 'S-ORD9' } }) })
     const s = createOrderService({ config, bc: bc.bc })
     const { preview_id } = await s.preview('WRB-1007:1')
-    expect(await s.confirm(preview_id, true)).toMatchObject({ order_number: 'S-ORD9' })
+    expect(await s.confirm({ preview_id, confirmed: true })).toMatchObject({ order_number: 'S-ORD9' })
     expect(bc.writes()).toHaveLength(1)
   })
 })
