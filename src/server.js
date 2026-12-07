@@ -12,6 +12,7 @@ import tokenRouter      from './routes/token.js'
 import sessionsRouter   from './routes/sessions.js'
 import webhooksRouter   from './routes/webhooks.js'
 import catalogRouter    from './routes/catalog.js'
+import { createAgentRouter } from './routes/agent.js'
 
 const app  = express()
 const PORT = process.env.PORT || 3001
@@ -50,11 +51,21 @@ const tokenLimiter = rateLimit({
   message:          { error: 'Too many token requests, slow down' },
 })
 
+// Agent tools: shared IP (VocalBridge), applied after the key check
+const agentLimiter = rateLimit({
+  windowMs:         60 * 1000,
+  max:              60,
+  standardHeaders:  true,
+  legacyHeaders:    false,
+  message:          { error: 'Too many agent requests, slow down' },
+})
+
 // ── Routes ────────────────────────────────────
 app.use('/api/voice-token', tokenLimiter, tokenRouter)
 app.use('/api/sessions',    sessionsRouter)
 app.use('/api/webhooks',    webhooksRouter)
 app.use('/api/catalog',     catalogRouter)
+app.use('/api/agent',       createAgentRouter({ limiter: agentLimiter }))
 
 // ── Health check ──────────────────────────────
 app.get('/health', (req, res) => {
