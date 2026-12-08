@@ -13,6 +13,7 @@ import sessionsRouter   from './routes/sessions.js'
 import webhooksRouter   from './routes/webhooks.js'
 import catalogRouter    from './routes/catalog.js'
 import { createAgentRouter } from './routes/agent.js'
+import { createMerchantRouter } from './routes/merchant.js'
 
 const app  = express()
 const PORT = process.env.PORT || 3001
@@ -60,12 +61,18 @@ const agentLimiter = rateLimit({
   message:          { error: 'Too many agent requests, slow down' },
 })
 
+const merchantLimiter = rateLimit({
+  windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Too many merchant requests, slow down' },
+})
+
 // ── Routes ────────────────────────────────────
 app.use('/api/voice-token', tokenLimiter, tokenRouter)
 app.use('/api/sessions',    sessionsRouter)
 app.use('/api/webhooks',    webhooksRouter)
 app.use('/api/catalog',     catalogRouter)
 app.use('/api/agent',       createAgentRouter({ limiter: agentLimiter }))
+app.use('/api/merchant',    createMerchantRouter({ limiter: merchantLimiter }))
 
 // ── Health check ──────────────────────────────
 app.get('/health', (req, res) => {

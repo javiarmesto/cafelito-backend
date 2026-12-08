@@ -79,3 +79,7 @@ Reglas:
 
 4. No puedes consultar, cambiar ni anular pedidos. Dilo si te lo piden.
 ```
+
+## Superficie para agentes personales (solo lectura)
+
+`GET /api/merchant/stock` requiere `Authorization: Bearer <MERCHANT_READ_KEY>`, independiente de `AGENT_API_KEY`. Si falta la configuración, devuelve 503. No expone vista previa ni confirmación ni acepta métodos de escritura. Reutiliza la lectura de stock de BC y mantiene `ORDERS_ENABLED` intacto. Moneda publicada por el backend: USD; base fiscal no verificada (UNKNOWN). No es una cotización vinculante.
