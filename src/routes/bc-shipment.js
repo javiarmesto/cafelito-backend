@@ -3,7 +3,7 @@ import { Router } from 'express'
 import { createReceiver } from '../services/bc-shipment/receiver.mjs'
 import { createShipmentLookup } from '../services/bc-shipment/bc-reader.mjs'
 import { createRelay } from '../services/bc-shipment/relay.mjs'
-export function createBcShipmentRouter({env=process.env,receive,limiter}={}){
+export function createBcShipmentRouter({env=process.env,receive,limiter,logger=console}={}){
  const router=Router()
  if(limiter)router.use(limiter)
  const ready=env.BC_SHIPMENT_READER_SECRET&&env.BC_SITE_SERVICE_TOKEN&&env.BC_SITE_RELAY_KEY
@@ -16,7 +16,13 @@ export function createBcShipmentRouter({env=process.env,receive,limiter}={}){
   res.set('Cache-Control','no-store')
   if(req.method!=='POST')return res.status(405).end()
   if(!req.is('application/json'))return res.status(415).end()
-  try {const result=await handler(req.body);return res.status(result.statusCode).end()}catch{return res.status(503).end()}
+  try {
+   const result=await handler(req.body)
+   // Only coarse operational outcomes; never log request bodies or credential values.
+   if(result.statusCode===401)logger.warn('BC shipment webhook: authentication rejected', {credentialPresent: typeof req.body?.clientState === 'string' && req.body.clientState.length > 0})
+   if(result.statusCode===503)logger.warn('BC shipment webhook: processing unavailable')
+   return res.status(result.statusCode).end()
+  }catch{logger.warn('BC shipment webhook: processing unavailable');return res.status(503).end()}
  })
  return router
 }
