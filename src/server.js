@@ -14,6 +14,7 @@ import webhooksRouter   from './routes/webhooks.js'
 import catalogRouter    from './routes/catalog.js'
 import { createAgentRouter } from './routes/agent.js'
 import { createMerchantRouter } from './routes/merchant.js'
+import { createBcShipmentRouter } from './routes/bc-shipment.js'
 
 const app  = express()
 const PORT = process.env.PORT || 3001
@@ -69,6 +70,7 @@ const merchantLimiter = rateLimit({
 // ── Routes ────────────────────────────────────
 app.use('/api/voice-token', tokenLimiter, tokenRouter)
 app.use('/api/sessions',    sessionsRouter)
+app.use('/api/webhooks/bc-shipment', createBcShipmentRouter({ limiter: rateLimit({windowMs:60000,max:60,standardHeaders:true,legacyHeaders:false}) }))
 app.use('/api/webhooks',    webhooksRouter)
 app.use('/api/catalog',     catalogRouter)
 app.use('/api/agent',       createAgentRouter({ limiter: agentLimiter }))
