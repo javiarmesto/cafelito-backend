@@ -19,7 +19,7 @@ export function createBcShipmentRouter({env=process.env,receive,limiter,logger=c
   try {
    const result=await handler(req.body)
    // Only coarse operational outcomes; never log request bodies or credential values.
-   if(result.statusCode===401)logger.warn('BC shipment webhook: authentication rejected')
+   if(result.statusCode===401)logger.warn('BC shipment webhook: authentication rejected', {credentialPresent: typeof req.body?.clientState === 'string' && req.body.clientState.length > 0})
    if(result.statusCode===503)logger.warn('BC shipment webhook: processing unavailable')
    return res.status(result.statusCode).end()
   }catch{logger.warn('BC shipment webhook: processing unavailable');return res.status(503).end()}
