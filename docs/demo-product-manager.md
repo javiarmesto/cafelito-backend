@@ -7,6 +7,8 @@ Preparar en BC la categoría de publicación CAFELITO. Usarla solo con referenci
 
 Abrir la versión del frontend de ensayo con `?novedades=1#catalogue`. La lectura de `GET /api/catalog/releases` devuelve los artículos de la empresa configurada y una fecha de consulta. La caché del servidor dura diez segundos. Para comprobar un cambio, esperar ese intervalo y pulsar Actualizar. La sección no cursa pedidos. Para el ensayo, usar una foto propia de la bolsa.
 
+Las imágenes tienen una caché en memoria por instancia de 60 segundos, con un máximo de 32 entradas y 32 MiB en total (evicción LRU). Las peticiones simultáneas de la misma imagen comparten la consulta de metadatos y la descarga. Las imágenes ausentes se recuerdan durante ese mismo minuto; los errores de BC no se almacenan. Cada petición valida primero la publicación con la caché del catálogo de diez segundos, incluso si la imagen está almacenada. También se revalida al terminar una descarga. Se mantiene `Cache-Control: no-store` en HTTP para que navegador y CDN no eludan esa comprobación.
+
 ## M365 Copilot · descubrir y comprobar
 Adjunta la foto y pide: «Actúas como Product Manager de Cafelito. Transcribe los datos legibles de esta bolsa, conserva el idioma original y marca los dudosos. Separa marca, nombre comercial, origen, tueste, formato y GTIN. Usa mi plugin de BC para confirmar empresa y entorno, y busca coincidencias por GTIN y por nombre y formato. Devuélveme las referencias coincidentes y señala qué falta para crear el artículo». Si la acción de lectura de artículos no está disponible, mostrar esa limitación y habilitarla antes del directo.
 

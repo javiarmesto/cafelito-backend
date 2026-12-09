@@ -4,8 +4,11 @@ const origin = 'https://api.businesscentral.dynamics.com'
 const category = 'CAFELITO'
 const pictureTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const maxPictureBytes = 5 * 1024 * 1024
+const pictureCacheMs = 60000
+const maxCachedPictures = 32
+const maxCachedPictureBytes = 32 * 1024 * 1024
 
-export function createReleases(env, request = fetch) {
+export function createReleases(env, request = fetch, now = Date.now) {
   const tenant = env.BC_TENANT_ID
   const company = env.BC_COMPANY_ID
   if (!guid.test(tenant) || !guid.test(company) || !env.BC_CLIENT_ID ||
@@ -16,9 +19,11 @@ export function createReleases(env, request = fetch) {
     '/api/v2.0/companies(' + company + ')'
   const itemsUrl = root + '/items'
   let token, tokenUntil = 0, snapshot, refresh, expires = 0
+  const pictures = new Map(), pendingPictures = new Map()
+  let cachedPictureBytes = 0
 
   async function read(url) {
-    if (!token || Date.now() >= tokenUntil) {
+    if (!token || now() >= tokenUntil) {
       const response = await request('https://login.microsoftonline.com/' + tenant + '/oauth2/v2.0/token', {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
         body: new URLSearchParams({ client_id: env.BC_CLIENT_ID, client_secret: env.BC_CLIENT_SECRET,
@@ -28,7 +33,7 @@ export function createReleases(env, request = fetch) {
       const data = await response.json()
       if (!data.access_token) throw new Error('No Business Central token')
       token = data.access_token
-      tokenUntil = Date.now() + Math.max(0, Number(data.expires_in) - 60) * 1000
+      tokenUntil = now() + Math.max(0, Number(data.expires_in) - 60) * 1000
     }
     const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(12000),
       headers: { Authorization: 'Bearer ' + token } })
@@ -71,21 +76,63 @@ export function createReleases(env, request = fetch) {
       }
       page = data['@odata.nextLink'] ? new URL(data['@odata.nextLink'], page) : null
     }
-    return { items, generated_at: new Date().toISOString(), source: 'Business Central' }
+    return { items, generated_at: new Date(now()).toISOString(), source: 'Business Central' }
   }
 
   async function list() {
-    if (snapshot && Date.now() < expires) return snapshot
+    if (snapshot && now() < expires) return snapshot
     if (!refresh) refresh = collect().then(data => {
       snapshot = data
-      expires = Date.now() + 10000
+      expires = now() + 10000
       return data
     }).finally(() => { refresh = null })
     return refresh
   }
 
+  function removePicture(id) {
+    cachedPictureBytes -= pictures.get(id)?.value?.bytes.length || 0
+    pictures.delete(id)
+  }
+
+  async function isPublished(id) {
+    return (await list()).items.some(item => item.id === id)
+  }
+
   async function picture(id) {
-    if (!guid.test(id) || !(await list()).items.some(item => item.id === id)) return null
+    // Eligibility always precedes the cache, using the existing 10-second catalog TTL.
+    if (!guid.test(id)) return null
+    if (!(await isPublished(id))) {
+      removePicture(id)
+      return null
+    }
+    for (const [key, entry] of pictures) {
+      if (now() >= entry.expires) removePicture(key)
+    }
+    const cached = pictures.get(id)
+    if (cached) {
+      // Touch LRU order without extending the freshness window.
+      pictures.delete(id)
+      pictures.set(id, cached)
+      return cached.value
+    }
+    if (pendingPictures.has(id)) return pendingPictures.get(id)
+
+    const pending = loadPicture(id).then(async value => {
+      // A slow download must not outlive withdrawal of the item from the catalog.
+      if (!(await isPublished(id))) return null
+      const size = value?.bytes.length || 0
+      while (pictures.size >= maxCachedPictures || cachedPictureBytes + size > maxCachedPictureBytes) {
+        removePicture(pictures.keys().next().value)
+      }
+      pictures.set(id, { value, expires: now() + pictureCacheMs })
+      cachedPictureBytes += size
+      return value
+    }).finally(() => { pendingPictures.delete(id) })
+    pendingPictures.set(id, pending)
+    return pending
+  }
+
+  async function loadPicture(id) {
     const item = itemsUrl + '(' + id + ')/picture'
     const meta = await read(item)
     if (meta.status === 404 || meta.status === 204) return null
